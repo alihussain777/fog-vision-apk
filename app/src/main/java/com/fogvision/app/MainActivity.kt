@@ -423,7 +423,7 @@ class MainActivity : AppCompatActivity() {
         overlayView.clear()
         renderer.clearPhotoMode()
         startScreen.visibility = View.GONE
-        setImmersive(true)
+        setFullscreenBars(true)
         setUiVisible(true)
         refreshDetectorUi()
         glView.resetZoom()
@@ -443,7 +443,7 @@ class MainActivity : AppCompatActivity() {
         hudPill.visibility = View.GONE
         btnZoomReset.visibility = View.GONE
         startScreen.visibility = View.VISIBLE
-        setImmersive(false)
+        setFullscreenBars(false)
     }
 
     private fun setUiVisible(visible: Boolean) {
@@ -462,7 +462,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setImmersive(on: Boolean) {
+    private fun setFullscreenBars(on: Boolean) {
         val ctrl = WindowInsetsControllerCompat(window, window.decorView)
         if (on) {
             ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -609,7 +609,7 @@ class MainActivity : AppCompatActivity() {
             detector.vFovDeg = 46f
 
             startScreen.visibility = View.GONE
-            setImmersive(true)
+            setFullscreenBars(true)
             setUiVisible(true)
             glView.resetZoom()
             renderer.setPhoto(capped)
