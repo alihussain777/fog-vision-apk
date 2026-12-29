@@ -3,6 +3,7 @@ package com.fogvision.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -10,6 +11,7 @@ import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics
 import android.net.Uri
 import android.opengl.GLSurfaceView
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -34,6 +36,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.AspectRatio
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -119,6 +122,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         setContentView(R.layout.activity_main)
 
         currentPreset = AppPrefs.loadPreset(this)
@@ -202,7 +211,7 @@ class MainActivity : AppCompatActivity() {
             },
             onFrameGeometry = { imgW, imgH, _, _ ->
                 mainHandler.post {
-                    overlayView.setDisplayTransform(imgW, imgH, glView.zoom, glView.panX, glView.panY)
+                    overlayView.setDisplayTransform(imgW, imgH, glView.zoom, glView.panX, glView.panY, renderer.fillScreen)
                 }
             }
         )
@@ -229,7 +238,7 @@ class MainActivity : AppCompatActivity() {
         }
         glView.onTransformChanged = { z, px, py ->
             val (iw, ih) = renderer.currentImageSize()
-            overlayView.setDisplayTransform(iw, ih, z, px, py)
+            overlayView.setDisplayTransform(iw, ih, z, px, py, renderer.fillScreen)
             scheduleIdleHide()
         }
         glView.onSplitChanged = { s ->
@@ -482,17 +491,23 @@ class MainActivity : AppCompatActivity() {
                 cameraProvider = provider
                 provider.unbindAll()
 
+                val rot = windowManager.defaultDisplay.rotation
+                val isPortrait = rot == Surface.ROTATION_0 || rot == Surface.ROTATION_180
+
                 val preview = Preview.Builder()
-                    .setTargetResolution(Size(1280, 720))
+                    .setTargetAspectRatio(AspectRatio.RATIO_16_9)
+                    .setTargetRotation(rot)
                     .build()
 
                 preview.setSurfaceProvider { req ->
                     val res = req.resolution
                     st.setDefaultBufferSize(res.width, res.height)
-                    // Account for display orientation when sizing our upright raw FBO
-                    val rot = windowManager.defaultDisplay.rotation
-                    val isPortrait = rot == Surface.ROTATION_0 || rot == Surface.ROTATION_180
-                    if (isPortrait && res.width > res.height) {
+                    // Match upright raw FBO orientation to current screen orientation
+                    val curRot = windowManager.defaultDisplay.rotation
+                    val curPortrait = curRot == Surface.ROTATION_0 || curRot == Surface.ROTATION_180
+                    if (curPortrait && res.width > res.height) {
+                        renderer.setCameraSourceSize(res.height, res.width)
+                    } else if (!curPortrait && res.height > res.width) {
                         renderer.setCameraSourceSize(res.height, res.width)
                     } else {
                         renderer.setCameraSourceSize(res.width, res.height)
@@ -506,7 +521,8 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val analysis = ImageAnalysis.Builder()
-                    .setTargetResolution(Size(640, 480))
+                    .setTargetAspectRatio(AspectRatio.RATIO_16_9)
+                    .setTargetRotation(rot)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
@@ -799,6 +815,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         dlg.show()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        glView.resetZoom()
+        if (inLiveMode && !photoMode &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        ) {
+            bindCamera()
+        }
     }
 
     override fun onResume() {

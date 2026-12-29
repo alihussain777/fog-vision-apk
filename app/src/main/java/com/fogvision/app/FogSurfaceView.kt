@@ -85,9 +85,13 @@ class FogSurfaceView @JvmOverloads constructor(
     private fun clampAndPush(r: FogGLRenderer) {
         val (iw, ih) = r.currentImageSize()
         if (iw > 0 && ih > 0 && width > 0 && height > 0) {
-            val fit = minOf(width.toFloat() / iw, height.toFloat() / ih)
-            val mx = max(0f, (iw * fit * zoom - width) * 0.5f)
-            val my = max(0f, (ih * fit * zoom - height) * 0.5f)
+            val scale = if (r.fillScreen) {
+                maxOf(width.toFloat() / iw, height.toFloat() / ih)
+            } else {
+                minOf(width.toFloat() / iw, height.toFloat() / ih)
+            }
+            val mx = max(0f, (iw * scale * zoom - width) * 0.5f)
+            val my = max(0f, (ih * scale * zoom - height) * 0.5f)
             panX = panX.coerceIn(-mx, mx)
             panY = panY.coerceIn(-my, my)
         } else {
@@ -122,7 +126,8 @@ class FogSurfaceView @JvmOverloads constructor(
                         val rect = FogGLRenderer.computeDisplayRect(
                             width.toFloat(), height.toFloat(),
                             iw.toFloat(), ih.toFloat(),
-                            zoom, panX, panY
+                            zoom, panX, panY,
+                            r.fillScreen
                         )
                         val splitX = rect.left + r.split * rect.width()
                         if (abs(event.x - splitX) < 52f * resources.displayMetrics.density / 2f) {
@@ -158,7 +163,8 @@ class FogSurfaceView @JvmOverloads constructor(
                         val rect = FogGLRenderer.computeDisplayRect(
                             width.toFloat(), height.toFloat(),
                             iw.toFloat(), ih.toFloat(),
-                            zoom, panX, panY
+                            zoom, panX, panY,
+                            r.fillScreen
                         )
                         if (rect.width() > 1f) {
                             val newSplit = ((x - rect.left) / rect.width()).coerceIn(0.04f, 0.96f)

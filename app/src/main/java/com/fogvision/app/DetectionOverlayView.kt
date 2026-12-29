@@ -31,6 +31,7 @@ class DetectionOverlayView @JvmOverloads constructor(
     private var zoom = 1f
     private var panX = 0f
     private var panY = 0f
+    private var fillScreen = true
 
     private val density = resources.displayMetrics.density
 
@@ -64,12 +65,13 @@ class DetectionOverlayView @JvmOverloads constructor(
     private val dangerRed = Color.rgb(255, 45, 45)
     private val safeGreen = Color.rgb(24, 224, 104)
 
-    fun setDisplayTransform(imgW: Int, imgH: Int, zoom: Float, panX: Float, panY: Float) {
+    fun setDisplayTransform(imgW: Int, imgH: Int, zoom: Float, panX: Float, panY: Float, fillScreen: Boolean = true) {
         this.imgW = imgW
         this.imgH = imgH
         this.zoom = zoom
         this.panX = panX
         this.panY = panY
+        this.fillScreen = fillScreen
         postInvalidateOnAnimation()
     }
 
@@ -101,7 +103,8 @@ class DetectionOverlayView @JvmOverloads constructor(
         val disp = FogGLRenderer.computeDisplayRect(
             width.toFloat(), height.toFloat(),
             refW, refH,
-            zoom, panX, panY
+            zoom, panX, panY,
+            fillScreen
         )
 
         val dw = disp.width()

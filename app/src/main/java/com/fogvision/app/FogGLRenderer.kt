@@ -42,6 +42,7 @@ class FogGLRenderer(
     @Volatile var zoom: Float = 1f
     @Volatile var panX: Float = 0f
     @Volatile var panY: Float = 0f
+    @Volatile var fillScreen: Boolean = true   // centerCrop for live camera (full screen), fitCenter for photos
 
     private var viewW = 1
     private var viewH = 1
@@ -119,6 +120,7 @@ class FogGLRenderer(
         camSrcW = w
         camSrcH = h
         usingPhoto = false
+        fillScreen = true
         resetAcc = true
         airA = -1f
     }
@@ -127,6 +129,7 @@ class FogGLRenderer(
         synchronized(this) {
             pendingPhoto = bitmap
             usingPhoto = true
+            fillScreen = false
             resetAcc = true
             airA = -1f
         }
@@ -135,6 +138,7 @@ class FogGLRenderer(
     fun clearPhotoMode() {
         synchronized(this) {
             usingPhoto = false
+            fillScreen = true
             resetAcc = true
             airA = -1f
         }
@@ -350,7 +354,7 @@ class FogGLRenderer(
         GLES20.glViewport(0, 0, viewW, viewH)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
-        val rect = computeDisplayRect(viewW.toFloat(), viewH.toFloat(), imgW.toFloat(), imgH.toFloat(), zoom, panX, panY)
+        val rect = computeDisplayRect(viewW.toFloat(), viewH.toFloat(), imgW.toFloat(), imgH.toFloat(), zoom, panX, panY, fillScreen)
         val scaleX = rect.width() / viewW.toFloat()
         val scaleY = rect.height() / viewH.toFloat()
         val centerNdcX = (rect.centerX() / viewW.toFloat()) * 2f - 1f
@@ -637,8 +641,10 @@ class FogGLRenderer(
         }
 
         /**
-         * Shared fitCenter + zoom + pan calculation used by both OpenGL display pass
+         * Shared display rect calculation used by OpenGL display pass, FogSurfaceView,
          * and DetectionOverlayView so Red/Green boxes stay pixel-locked to cars.
+         * Uses centerCrop (max scale) when fillScreen=true for true edge-to-edge full-screen camera,
+         * and fitCenter (min scale) when fillScreen=false for full uploaded photos.
          */
         fun computeDisplayRect(
             viewW: Float,
@@ -647,14 +653,19 @@ class FogGLRenderer(
             imgH: Float,
             zoom: Float,
             panX: Float,
-            panY: Float
+            panY: Float,
+            fillScreen: Boolean = true
         ): RectF {
             if (imgW <= 0f || imgH <= 0f || viewW <= 0f || viewH <= 0f) {
                 return RectF(0f, 0f, viewW, viewH)
             }
-            val fit = min(viewW / imgW, viewH / imgH)
-            val dw = imgW * fit * zoom
-            val dh = imgH * fit * zoom
+            val scale = if (fillScreen) {
+                max(viewW / imgW, viewH / imgH)
+            } else {
+                min(viewW / imgW, viewH / imgH)
+            }
+            val dw = imgW * scale * zoom
+            val dh = imgH * scale * zoom
             val maxPanX = max(0f, (dw - viewW) * 0.5f)
             val maxPanY = max(0f, (dh - viewH) * 0.5f)
             val cx = panX.coerceIn(-maxPanX, maxPanX)
