@@ -165,22 +165,24 @@ class VehicleDetector(private val context: Context) {
         return synchronized(this) {
             val t0 = System.nanoTime()
             val det = ensureDetector()
-            val imgW = srcBitmap.width
-            val imgH = srcBitmap.height
+            val origW = srcBitmap.width
+            val origH = srcBitmap.height
 
             val workBitmap = if (config.dehazeBeforeAi) fastFogStretch(srcBitmap) else srcBitmap
+            val workW = workBitmap.width
+            val workH = workBitmap.height
             val useZoom = config.zoomScanEnabled && scanZoomNext
             if (config.zoomScanEnabled) scanZoomNext = !scanZoomNext
 
-            if (useZoom) {
+            if (useZoom && workW >= 120 && workH >= 120) {
                 val zx = 0.22f
                 val zy = 0.20f
                 val zw = 0.56f
                 val zh = 0.56f
-                val cropX = (zx * imgW).toInt().coerceIn(0, imgW - 2)
-                val cropY = (zy * imgH).toInt().coerceIn(0, imgH - 2)
-                val cropW = (zw * imgW).toInt().coerceIn(2, imgW - cropX)
-                val cropH = (zh * imgH).toInt().coerceIn(2, imgH - cropY)
+                val cropX = (zx * workW).toInt().coerceIn(0, workW - 2)
+                val cropY = (zy * workH).toInt().coerceIn(0, workH - 2)
+                val cropW = (zw * workW).toInt().coerceIn(2, workW - cropX)
+                val cropH = (zh * workH).toInt().coerceIn(2, workH - cropY)
                 val cropBmp = Bitmap.createBitmap(workBitmap, cropX, cropY, cropW, cropH)
                 val found = runSingle(det, cropBmp, cropW, cropH)
                 cropBmp.recycle()
@@ -199,25 +201,23 @@ class VehicleDetector(private val context: Context) {
                     }
                 nearTimeMs = nowMs
             } else {
-                fullBoxes = runSingle(det, workBitmap, imgW, imgH).map { b ->
-                    b.copy(boxyScore = measureBoxyUpperFill(workBitmap, b.x, b.y, b.w, b.h))
-                }
+                fullBoxes = runSingle(det, workBitmap, workW, workH)
                 fullTimeMs = nowMs
             }
 
             if (workBitmap !== srcBitmap) workBitmap.recycle()
 
             val merged = ArrayList<RawBox>()
-            if (nowMs - fullTimeMs < 950L) merged.addAll(fullBoxes)
-            if (config.zoomScanEnabled && nowMs - nearTimeMs < 950L) merged.addAll(nearBoxes)
+            if (nowMs - fullTimeMs < 1100L) merged.addAll(fullBoxes)
+            if (config.zoomScanEnabled && nowMs - nearTimeMs < 1100L) merged.addAll(nearBoxes)
 
-            val vehicles = updateTracks(merged, imgW, imgH, nowMs, isPhoto = false)
+            val vehicles = updateTracks(merged, origW, origH, nowMs, isPhoto = false)
             val ms = (System.nanoTime() - t0) / 1_000_000L
             DetectionFrame(
                 vehicles = vehicles,
                 inferenceMs = ms,
-                imgW = imgW,
-                imgH = imgH,
+                imgW = origW,
+                imgH = origH,
                 modelName = if (config.highAccuracyModel) "Lite2" else "Lite0"
             )
         }
@@ -231,25 +231,27 @@ class VehicleDetector(private val context: Context) {
             resetTracking()
             val t0 = System.nanoTime()
             val det = ensureDetector()
-            val imgW = srcBitmap.width
-            val imgH = srcBitmap.height
+            val origW = srcBitmap.width
+            val origH = srcBitmap.height
 
             val workBitmap = if (config.dehazeBeforeAi) fastFogStretch(srcBitmap) else srcBitmap
+            val workW = workBitmap.width
+            val workH = workBitmap.height
             val merged = ArrayList<RawBox>()
 
             // Pass 1: full image
-            merged.addAll(runSingle(det, workBitmap, imgW, imgH))
+            merged.addAll(runSingle(det, workBitmap, workW, workH))
 
             // Pass 2: center zoom crop for small/distant cars
-            if (config.zoomScanEnabled && imgW >= 200 && imgH >= 200) {
+            if (config.zoomScanEnabled && workW >= 160 && workH >= 160) {
                 val zx = 0.22f
                 val zy = 0.20f
                 val zw = 0.56f
                 val zh = 0.56f
-                val cx = (zx * imgW).toInt()
-                val cy = (zy * imgH).toInt()
-                val cw = (zw * imgW).toInt().coerceAtMost(imgW - cx)
-                val ch = (zh * imgH).toInt().coerceAtMost(imgH - cy)
+                val cx = (zx * workW).toInt().coerceIn(0, workW - 2)
+                val cy = (zy * workH).toInt().coerceIn(0, workH - 2)
+                val cw = (zw * workW).toInt().coerceIn(2, workW - cx)
+                val ch = (zh * workH).toInt().coerceIn(2, workH - cy)
                 val cropBmp = Bitmap.createBitmap(workBitmap, cx, cy, cw, ch)
                 val found = runSingle(det, cropBmp, cw, ch)
                 cropBmp.recycle()
@@ -272,13 +274,13 @@ class VehicleDetector(private val context: Context) {
             if (workBitmap !== srcBitmap) workBitmap.recycle()
 
             val nowMs = System.currentTimeMillis()
-            val vehicles = updateTracks(merged, imgW, imgH, nowMs, isPhoto = true)
+            val vehicles = updateTracks(merged, origW, origH, nowMs, isPhoto = true)
             val ms = (System.nanoTime() - t0) / 1_000_000L
             DetectionFrame(
                 vehicles = vehicles,
                 inferenceMs = ms,
-                imgW = imgW,
-                imgH = imgH,
+                imgW = origW,
+                imgH = origH,
                 modelName = if (config.highAccuracyModel) "Lite2" else "Lite0"
             )
         }
@@ -473,7 +475,8 @@ class VehicleDetector(private val context: Context) {
                 used.add(bestIdx)
                 val b = kept[bestIdx]
                 // Smooth bounding box slightly to prevent jitter
-                val a = 0.62f
+                val shift = abs(b.x - tr.x) + abs(b.y - tr.y)
+                val a = if (shift > 0.04f) 0.78f else 0.55f
                 tr.x = tr.x * (1f - a) + b.x * a
                 tr.y = tr.y * (1f - a) + b.y * a
                 tr.w = tr.w * (1f - a) + b.w * a
@@ -536,10 +539,10 @@ class VehicleDetector(private val context: Context) {
             tracks.add(t)
         }
 
-        tracks.removeAll { nowMs - it.lastSeenMs > 750L }
+        tracks.removeAll { nowMs - it.lastSeenMs > 900L }
 
         return tracks
-            .filter { it.hits >= 2 || it.score >= 0.42f }
+            .filter { it.hits >= 2 || it.score >= 0.34f }
             .map { tr ->
                 val danger = tr.distM < config.dangerDistanceMeters ||
                     (tr.approaching && tr.ttcSec > 0f && tr.ttcSec < 3.5f)
@@ -562,7 +565,7 @@ class VehicleDetector(private val context: Context) {
      * Operates on a downsampled copy (max 512 px) so CPU cost is tiny (~2-4 ms).
      */
     private fun fastFogStretch(src: Bitmap): Bitmap {
-        val maxSide = 512
+        val maxSide = 640
         val scale = min(1f, maxSide.toFloat() / max(src.width, src.height))
         val dw = max(16, (src.width * scale).toInt())
         val dh = max(16, (src.height * scale).toInt())
@@ -571,7 +574,7 @@ class VehicleDetector(private val context: Context) {
         val pixels = IntArray(n)
         small.getPixels(pixels, 0, dw, 0, 0, dw, dh)
 
-        // Histogram (stride 4 for speed)
+        // Histogram (stride 2 for speed + accuracy)
         val hist = IntArray(256)
         var samples = 0
         var i = 0
@@ -583,10 +586,10 @@ class VehicleDetector(private val context: Context) {
             val lum = (77 * r + 150 * g + 29 * b) shr 8
             hist[lum]++
             samples++
-            i += 4
+            i += 2
         }
 
-        val lowTarget = (samples * 0.03f).toInt()
+        val lowTarget = (samples * 0.025f).toInt()
         val highTarget = (samples * 0.985f).toInt()
         var acc = 0
         var lowV = 0
@@ -604,8 +607,8 @@ class VehicleDetector(private val context: Context) {
             }
         }
         val span = (highV - lowV).coerceAtLeast(1)
-        // Skip stretch if contrast is already very wide
-        if (span > 220) return small
+        // Only stretch when contrast is actually reduced by fog/haze/darkness
+        if (span > 205) return small
 
         val lut = IntArray(256)
         for (v in 0..255) {

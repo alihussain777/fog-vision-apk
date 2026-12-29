@@ -129,7 +129,7 @@ data class DetectorConfig(
     var enabled: Boolean = true,
     var dangerDistanceMeters: Float = 20f,
     var distanceCalibration: Float = 1.0f,
-    var minConfidence: Float = 0.28f,
+    var minConfidence: Float = 0.25f,
     var highAccuracyModel: Boolean = true,   // true = Lite2 (best), false = Lite0 (fast)
     var detectNonVehicles: Boolean = true,   // people, bikes, cycles
     var dehazeBeforeAi: Boolean = true,      // fast fog stretch for AI input

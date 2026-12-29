@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.util.Size
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
 import android.view.WindowManager
@@ -34,6 +35,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.AspectRatio
@@ -91,10 +93,11 @@ class MainActivity : AppCompatActivity() {
     private var uiVisible = true
     private var inLiveMode = false
     private var photoMode = false
+    private var dialogOpen = false
     private var activePhoto: Bitmap? = null
 
     private val idleHideRunnable = Runnable {
-        if (inLiveMode && tunePanel.visibility != View.VISIBLE) {
+        if (inLiveMode && !dialogOpen && tunePanel.visibility != View.VISIBLE) {
             setUiVisible(false)
         }
     }
@@ -455,18 +458,66 @@ class MainActivity : AppCompatActivity() {
         setFullscreenBars(false)
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (inLiveMode && uiVisible && !dialogOpen) {
+            scheduleIdleHide()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     private fun setUiVisible(visible: Boolean) {
         uiVisible = visible
-        topBar.visibility = if (visible) View.VISIBLE else View.GONE
-        if (!visible) tunePanel.visibility = View.GONE
-        btnZoomReset.visibility = if (visible && glView.zoom > 1.02f) View.VISIBLE else View.GONE
-        hudPill.visibility = if (detConfig.enabled && inLiveMode) View.VISIBLE else View.GONE
-        if (visible) scheduleIdleHide() else mainHandler.removeCallbacks(idleHideRunnable)
+        if (visible) {
+            topBar.animate().cancel()
+            topBar.visibility = View.VISIBLE
+            topBar.animate().alpha(1f).setDuration(200L).start()
+
+            if (glView.zoom > 1.02f) {
+                btnZoomReset.animate().cancel()
+                btnZoomReset.visibility = View.VISIBLE
+                btnZoomReset.animate().alpha(1f).setDuration(200L).start()
+            }
+            if (detConfig.enabled && inLiveMode) {
+                hudPill.animate().cancel()
+                hudPill.visibility = View.VISIBLE
+                hudPill.animate().alpha(1f).setDuration(200L).start()
+            }
+            scheduleIdleHide()
+        } else {
+            mainHandler.removeCallbacks(idleHideRunnable)
+            topBar.animate().cancel()
+            topBar.animate().alpha(0f).setDuration(280L).withEndAction {
+                if (!uiVisible) topBar.visibility = View.GONE
+            }.start()
+
+            if (tunePanel.visibility == View.VISIBLE) {
+                tunePanel.animate().cancel()
+                tunePanel.animate().alpha(0f).setDuration(220L).withEndAction {
+                    if (!uiVisible) {
+                        tunePanel.visibility = View.GONE
+                        tunePanel.alpha = 1f
+                    }
+                }.start()
+            }
+
+            if (btnZoomReset.visibility == View.VISIBLE) {
+                btnZoomReset.animate().cancel()
+                btnZoomReset.animate().alpha(0f).setDuration(240L).withEndAction {
+                    if (!uiVisible) btnZoomReset.visibility = View.GONE
+                }.start()
+            }
+            // Hide HUD pill too if detector is OFF; keep clean translucent readout when ON
+            if (!detConfig.enabled) {
+                hudPill.visibility = View.GONE
+            } else {
+                hudPill.animate().alpha(0.75f).setDuration(280L).start()
+            }
+        }
     }
 
     private fun scheduleIdleHide() {
         mainHandler.removeCallbacks(idleHideRunnable)
-        if (inLiveMode && uiVisible) {
+        if (inLiveMode && uiVisible && !dialogOpen) {
             mainHandler.postDelayed(idleHideRunnable, 8000L)
         }
     }
@@ -598,6 +649,12 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Analysis error", e)
+            mainHandler.post {
+                if (inLiveMode && detConfig.enabled) {
+                    txtHudStatus.text = "Detector err: ${e.javaClass.simpleName}"
+                    txtHudStatus.setTextColor(Color.rgb(255, 140, 90))
+                }
+            }
             try { proxy.close() } catch (_: Exception) {}
         } finally {
             aiBusy.set(false)
@@ -674,6 +731,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDetectorSettingsDialog() {
         val view = layoutInflater.inflate(R.layout.dialog_detector_settings, null)
+        val switchEnabled = view.findViewById<SwitchCompat>(R.id.switchDetEnabled)
+        val txtToggleLabel = view.findViewById<TextView>(R.id.txtDetToggleLabel)
         val seekDanger = view.findViewById<SeekBar>(R.id.seekDangerDist)
         val txtDanger = view.findViewById<TextView>(R.id.txtDangerDistVal)
         val seekCalib = view.findViewById<SeekBar>(R.id.seekCalib)
@@ -686,6 +745,16 @@ class MainActivity : AppCompatActivity() {
         val chkOthers = view.findViewById<CheckBox>(R.id.chkOthers)
         val chkShowMeters = view.findViewById<CheckBox>(R.id.chkShowMeters)
         val btnApply = view.findViewById<View>(R.id.btnDetDone)
+
+        fun updateToggleLabel(on: Boolean) {
+            txtToggleLabel.text = if (on) "Car Detector: ON" else "Car Detector: OFF"
+            txtToggleLabel.setTextColor(
+                if (on) Color.rgb(42, 240, 128) else ContextCompat.getColor(this, R.color.text_secondary)
+            )
+        }
+        switchEnabled.isChecked = detConfig.enabled
+        updateToggleLabel(detConfig.enabled)
+        switchEnabled.setOnCheckedChangeListener { _, isChecked -> updateToggleLabel(isChecked) }
 
         seekDanger.progress = (detConfig.dangerDistanceMeters - 8f).roundToInt().coerceIn(0, 37)
         txtDanger.text = String.format("%.1f m", 8f + seekDanger.progress)
@@ -728,7 +797,15 @@ class MainActivity : AppCompatActivity() {
             .create()
         dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
+        dialogOpen = true
+        mainHandler.removeCallbacks(idleHideRunnable)
+        dlg.setOnDismissListener {
+            dialogOpen = false
+            scheduleIdleHide()
+        }
+
         btnApply.setOnClickListener {
+            detConfig.enabled = switchEnabled.isChecked
             detConfig.dangerDistanceMeters = 8f + seekDanger.progress
             detConfig.distanceCalibration = 0.6f + seekCalib.progress / 100f
             detConfig.minConfidence = 0.15f + seekConf.progress / 100f
@@ -740,6 +817,9 @@ class MainActivity : AppCompatActivity() {
 
             detector.config = detConfig
             AppPrefs.saveDetector(this, detConfig)
+            if (!detConfig.enabled) {
+                overlayView.clear()
+            }
             refreshDetectorUi()
             if (photoMode && activePhoto != null && detConfig.enabled) {
                 runPhotoDetection(activePhoto!!)
@@ -786,6 +866,12 @@ class MainActivity : AppCompatActivity() {
             .setView(view)
             .create()
         dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialogOpen = true
+        mainHandler.removeCallbacks(idleHideRunnable)
+        dlg.setOnDismissListener {
+            dialogOpen = false
+            scheduleIdleHide()
+        }
 
         view.findViewById<View>(R.id.btnFeedbackSave).setOnClickListener {
             val msg = editMsg.text.toString().trim()
