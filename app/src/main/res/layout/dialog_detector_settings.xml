@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_panel"
+    android:padding="18dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp"
+            android:text="@string/detector_settings"
+            android:textColor="@color/amber"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp"
+            android:text="Red block = closer than threshold. Green block = safe distance."
+            android:textColor="@color/text_secondary"
+            android:textSize="12.5sp" />
+
+        <!-- Danger Distance -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Red Alert Distance"
+                android:textColor="@color/text_primary"
+                android:textSize="13.5sp" />
+
+            <TextView
+                android:id="@+id/txtDangerDistVal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="20.0 m"
+                android:textColor="@color/danger_red"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <SeekBar
+            android:id="@+id/seekDangerDist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:max="37" />
+
+        <!-- Distance Calibration -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Meter Calibration"
+                android:textColor="@color/text_primary"
+                android:textSize="13.5sp" />
+
+            <TextView
+                android:id="@+id/txtCalibVal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="1.00x"
+                android:textColor="@color/amber"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <SeekBar
+            android:id="@+id/seekCalib"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:max="100" />
+
+        <!-- Confidence -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Detection Sensitivity"
+                android:textColor="@color/text_primary"
+                android:textSize="13.5sp" />
+
+            <TextView
+                android:id="@+id/txtConfVal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="0.28"
+                android:textColor="@color/amber"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <SeekBar
+            android:id="@+id/seekConf"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp"
+            android:max="50" />
+
+        <CheckBox
+            android:id="@+id/chkLite2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="High Accuracy AI Model (EfficientDet-Lite2)"
+            android:textColor="@color/text_primary"
+            android:textSize="13.5sp" />
+
+        <CheckBox
+            android:id="@+id/chkDehazeAi"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Dehaze Boost Before AI (better in thick fog)"
+            android:textColor="@color/text_primary"
+            android:textSize="13.5sp" />
+
+        <CheckBox
+            android:id="@+id/chkZoomScan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="2x Center Zoom Scan (detects distant cars)"
+            android:textColor="@color/text_primary"
+            android:textSize="13.5sp" />
+
+        <CheckBox
+            android:id="@+id/chkOthers"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Also Detect People, Bikes &amp; Cycles"
+            android:textColor="@color/text_primary"
+            android:textSize="13.5sp" />
+
+        <CheckBox
+            android:id="@+id/chkShowMeters"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="Show Distance in Meters on Blocks"
+            android:textColor="@color/text_primary"
+            android:textSize="13.5sp" />
+
+        <TextView
+            android:id="@+id/btnDetDone"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_primary_btn"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="Apply"
+            android:textColor="@color/black"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+    </LinearLayout>
+</ScrollView>
