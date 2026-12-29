@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.os.Build
@@ -84,6 +85,27 @@ class MainActivity : AppCompatActivity() {
     private var cameraProvider: ProcessCameraProvider? = null
     private var previewSurfaceTexture: SurfaceTexture? = null
     private var previewSurface: Surface? = null
+    private var lastDisplayRotation = -1
+    private var displayManager: DisplayManager? = null
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            if (!inLiveMode || photoMode) return
+            val curRot = windowManager.defaultDisplay.rotation
+            if (curRot != lastDisplayRotation) {
+                lastDisplayRotation = curRot
+                applyRotationToRenderer(curRot)
+                glView.resetZoom()
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA)
+                    == PackageManager.PERMISSION_GRANTED
+                ) {
+                    bindCamera()
+                }
+            }
+        }
+    }
 
     private var currentPreset = "dense"
     private var fogParams = FogParams.preset("dense")
@@ -139,6 +161,7 @@ class MainActivity : AppCompatActivity() {
         detConfig = AppPrefs.loadDetector(this)
 
         detector = VehicleDetector(this).apply { config = detConfig }
+        displayManager = getSystemService(DISPLAY_SERVICE) as? DisplayManager
 
         bindViews()
         setupEdgeToEdgeInsets()
@@ -532,6 +555,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyRotationToRenderer(rot: Int) {
+        renderer.extraRotDeg = when (rot) {
+            Surface.ROTATION_90 -> 90f
+            Surface.ROTATION_180 -> 180f
+            Surface.ROTATION_270 -> 270f
+            else -> 0f
+        }
+    }
+
     @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
     private fun bindCamera() {
         val st = previewSurfaceTexture ?: return
@@ -543,6 +575,8 @@ class MainActivity : AppCompatActivity() {
                 provider.unbindAll()
 
                 val rot = windowManager.defaultDisplay.rotation
+                lastDisplayRotation = rot
+                applyRotationToRenderer(rot)
                 val isPortrait = rot == Surface.ROTATION_0 || rot == Surface.ROTATION_180
 
                 val preview = Preview.Builder()
@@ -555,6 +589,7 @@ class MainActivity : AppCompatActivity() {
                     st.setDefaultBufferSize(res.width, res.height)
                     // Match upright raw FBO orientation to current screen orientation
                     val curRot = windowManager.defaultDisplay.rotation
+                    applyRotationToRenderer(curRot)
                     val curPortrait = curRot == Surface.ROTATION_0 || curRot == Surface.ROTATION_180
                     if (curPortrait && res.width > res.height) {
                         renderer.setCameraSourceSize(res.height, res.width)
@@ -643,7 +678,7 @@ class MainActivity : AppCompatActivity() {
 
             mainHandler.post {
                 if (inLiveMode && !photoMode && detConfig.enabled) {
-                    overlayView.setDetectionFrame(result)
+                    overlayView.setDetectionFrame(result, isPhoto = false)
                     updateHudSummary(result)
                 }
             }
@@ -705,7 +740,7 @@ class MainActivity : AppCompatActivity() {
             val res = detector.detectPhoto(bmp)
             mainHandler.post {
                 if (photoMode && inLiveMode && detConfig.enabled) {
-                    overlayView.setDetectionFrame(res)
+                    overlayView.setDetectionFrame(res, isPhoto = true)
                     updateHudSummary(res)
                 }
             }
@@ -915,6 +950,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        displayManager?.registerDisplayListener(displayListener, mainHandler)
         glView.onResume()
         if (inLiveMode && !photoMode &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -925,6 +961,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        displayManager?.unregisterDisplayListener(displayListener)
         mainHandler.removeCallbacks(idleHideRunnable)
         unbindCamera()
         glView.onPause()

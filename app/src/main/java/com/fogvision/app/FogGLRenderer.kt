@@ -43,6 +43,7 @@ class FogGLRenderer(
     @Volatile var panX: Float = 0f
     @Volatile var panY: Float = 0f
     @Volatile var fillScreen: Boolean = true   // centerCrop for live camera (full screen), fitCenter for photos
+    @Volatile var extraRotDeg: Float = 0f      // 0, 90, 180, 270 matching Surface.ROTATION_*
 
     private var viewW = 1
     private var viewH = 1
@@ -263,13 +264,14 @@ class FogGLRenderer(
             }
             val (tw, th) = capSize(srcW, srcH, 1280)
             ensureBuffers(tw, th)
-            // Copy OES camera frame into standard RGBA raw FBO
+            // Copy OES camera frame into standard RGBA raw FBO with exact orientation compensation
             GLES20.glUseProgram(pOesCopy.id)
             bindTarget(raw)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexId)
             GLES20.glUniform1i(pOesCopy.u("uOes"), 0)
             GLES20.glUniformMatrix4fv(pOesCopy.u("uTexMatrix"), 1, false, texMatrix, 0)
+            GLES20.glUniform1f(pOesCopy.u("uExtraRot"), extraRotDeg)
             drawQuad()
         }
 

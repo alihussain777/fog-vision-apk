@@ -39,7 +39,12 @@ data class DetectedVehicle(
     val distanceMeters: Float,
     val isDanger: Boolean,     // true = RED block, false = GREEN block
     val isApproaching: Boolean,
-    val ttcSeconds: Float      // 0 if not closing
+    val ttcSeconds: Float,     // 0 if not closing
+    val vx: Float = 0f,        // normalized velocity per second (for 60fps smooth glide)
+    val vy: Float = 0f,
+    val vw: Float = 0f,
+    val vh: Float = 0f,
+    val timestampMs: Long = System.currentTimeMillis()
 )
 
 data class DetectionFrame(
@@ -71,7 +76,7 @@ class VehicleDetector(private val context: Context) {
     private var lastThreshold: Float = -1f
     private var lastIncludeOthers: Boolean? = null
 
-    private var scanZoomNext = false
+    private var scanCounter = 0
     private var fullBoxes: List<RawBox> = emptyList()
     private var nearBoxes: List<RawBox> = emptyList()
     private var fullTimeMs = 0L
@@ -92,6 +97,7 @@ class VehicleDetector(private val context: Context) {
     private class Track(
         val id: Int,
         var x: Float, var y: Float, var w: Float, var h: Float,
+        var vx: Float = 0f, var vy: Float = 0f, var vw: Float = 0f, var vh: Float = 0f,
         var kind: VehicleKind,
         var score: Float,
         var distM: Float,
@@ -111,7 +117,7 @@ class VehicleDetector(private val context: Context) {
             nearBoxes = emptyList()
             fullTimeMs = 0L
             nearTimeMs = 0L
-            scanZoomNext = false
+            scanCounter = 0
         }
     }
 
@@ -171,8 +177,10 @@ class VehicleDetector(private val context: Context) {
             val workBitmap = if (config.dehazeBeforeAi) fastFogStretch(srcBitmap) else srcBitmap
             val workW = workBitmap.width
             val workH = workBitmap.height
-            val useZoom = config.zoomScanEnabled && scanZoomNext
-            if (config.zoomScanEnabled) scanZoomNext = !scanZoomNext
+            // Run full-frame scan 2 out of 3 frames for snappy tracking on moving cars;
+            // run 2x center zoom crop every 3rd frame to catch distant cars in fog.
+            val useZoom = config.zoomScanEnabled && (scanCounter % 3 == 2)
+            scanCounter++
 
             if (useZoom && workW >= 120 && workH >= 120) {
                 val zx = 0.22f
@@ -460,27 +468,59 @@ class VehicleDetector(private val context: Context) {
 
         val used = HashSet<Int>()
         for (tr in tracks) {
+            val dtSec = ((nowMs - tr.lastSeenMs).coerceIn(1L, 600L)) / 1000f
+            // Predict where this moving car should be RIGHT NOW
+            val predX = (tr.x + tr.vx * dtSec).coerceIn(0f, 1f)
+            val predY = (tr.y + tr.vy * dtSec).coerceIn(0f, 1f)
+            val predCx = predX + tr.w * 0.5f
+            val predCy = predY + tr.h * 0.5f
+
             var bestIdx = -1
-            var bestIou = 0.22f
+            var bestScore = 0.16f
             for (i in kept.indices) {
                 if (used.contains(i)) continue
                 val b = kept[i]
-                val v = iou(tr.x, tr.y, tr.w, tr.h, b.x, b.y, b.w, b.h)
-                if (v > bestIou) {
-                    bestIou = v
+                val ov = iou(predX, predY, tr.w, tr.h, b.x, b.y, b.w, b.h)
+                // Center-distance fallback keeps fast-moving cars locked to the SAME box
+                val bcx = b.x + b.w * 0.5f
+                val bcy = b.y + b.h * 0.5f
+                val cDist = kotlin.math.hypot((bcx - predCx).toDouble(), (bcy - predCy).toDouble()).toFloat()
+                val sizeRef = max(0.08f, max(tr.w, tr.h) * 1.15f)
+                val centerMatch = if (cDist < sizeRef) (1f - cDist / sizeRef) * 0.45f else 0f
+                val matchScore = max(ov, centerMatch)
+                if (matchScore > bestScore) {
+                    bestScore = matchScore
                     bestIdx = i
                 }
             }
             if (bestIdx >= 0) {
                 used.add(bestIdx)
                 val b = kept[bestIdx]
-                // Smooth bounding box slightly to prevent jitter
+                val prevX = tr.x
+                val prevY = tr.y
+                val prevW = tr.w
+                val prevH = tr.h
+
+                // Smooth velocity-adaptive position lock
                 val shift = abs(b.x - tr.x) + abs(b.y - tr.y)
-                val a = if (shift > 0.04f) 0.78f else 0.55f
+                val a = if (shift > 0.05f) 0.72f else 0.52f
                 tr.x = tr.x * (1f - a) + b.x * a
                 tr.y = tr.y * (1f - a) + b.y * a
                 tr.w = tr.w * (1f - a) + b.w * a
                 tr.h = tr.h * (1f - a) + b.h * a
+
+                // Update smoothed normalized velocity (units: screen-fraction / second)
+                if (dtSec in 0.02f..0.8f) {
+                    val instVx = ((tr.x - prevX) / dtSec).coerceIn(-1.2f, 1.2f)
+                    val instVy = ((tr.y - prevY) / dtSec).coerceIn(-1.0f, 1.0f)
+                    val instVw = ((tr.w - prevW) / dtSec).coerceIn(-0.8f, 0.8f)
+                    val instVh = ((tr.h - prevH) / dtSec).coerceIn(-0.8f, 0.8f)
+                    val va = 0.45f
+                    tr.vx = tr.vx * (1f - va) + instVx * va
+                    tr.vy = tr.vy * (1f - va) + instVy * va
+                    tr.vw = tr.vw * (1f - va) + instVw * va
+                    tr.vh = tr.vh * (1f - va) + instVh * va
+                }
                 tr.score = b.score
                 tr.hits++
                 tr.lastSeenMs = nowMs
@@ -554,7 +594,12 @@ class VehicleDetector(private val context: Context) {
                     distanceMeters = tr.distM,
                     isDanger = danger,
                     isApproaching = tr.approaching,
-                    ttcSeconds = tr.ttcSec
+                    ttcSeconds = tr.ttcSec,
+                    vx = tr.vx,
+                    vy = tr.vy,
+                    vw = tr.vw,
+                    vh = tr.vh,
+                    timestampMs = nowMs
                 )
             }
             .sortedBy { it.distanceMeters }

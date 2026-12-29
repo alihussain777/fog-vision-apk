@@ -18,10 +18,22 @@ object Shaders {
     const val VS_OES = """
         attribute vec2 p;
         uniform mat4 uTexMatrix;
+        uniform float uExtraRot;
         varying vec2 v;
         void main() {
             vec2 uv = p * 0.5 + 0.5;
-            v = (uTexMatrix * vec4(uv, 0.0, 1.0)).xy;
+            vec2 r = uv;
+            if (uExtraRot > 225.0) {
+                // ROTATION_270 (landscape right)
+                r = vec2(1.0 - uv.y, uv.x);
+            } else if (uExtraRot > 135.0) {
+                // ROTATION_180 (upside-down portrait)
+                r = vec2(1.0 - uv.x, 1.0 - uv.y);
+            } else if (uExtraRot > 45.0) {
+                // ROTATION_90 (landscape left - movie/dashboard mode)
+                r = vec2(uv.y, 1.0 - uv.x);
+            }
+            v = (uTexMatrix * vec4(r, 0.0, 1.0)).xy;
             gl_Position = vec4(p, 0.0, 1.0);
         }
     """
